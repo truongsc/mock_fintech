@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Transfer</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-3">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="/ui/transfer">IBT System</a>
+        <div class="navbar-nav">
+            <a class="nav-link active" href="/ui/transfer">Transfer</a>
+            <a class="nav-link" href="/ui/customers">Customers</a>
+            <a class="nav-link" href="/ui/accounts">Accounts</a>
+            <a class="nav-link" href="/ui/transactions">Transactions</a>
+            <a class="nav-link" href="/ui/statement">Statement</a>
+            <a class="nav-link" href="/ui/fee-report">Fee Report</a>
+            <a class="nav-link" href="/ui/eod-summary">EOD Summary</a>
+        </div>
+    </div>
+</nav>
+
+<div class="container" style="max-width: 820px;">
+    <h3 class="mb-3">Chuyển tiền nội bộ</h3>
+
+    <div id="alert" class="alert d-none" role="alert"></div>
+
+    <form id="transferForm" class="card p-3 shadow-sm">
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Khách hàng nguồn</label>
+                <select class="form-select" id="fromCustomer" required>
+                    <option value="">-- Chọn khách hàng --</option>
+                </select>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Tài khoản nguồn</label>
+                <select class="form-select" id="fromAccount" required disabled>
+                    <option value="">-- Chọn tài khoản --</option>
+                </select>
+                <div class="form-text" id="fromAccountInfo"></div>
+            </div>
+        </div>
+
+        <div id="transferModeSection" class="mt-3 d-none">
+            <label class="form-label fw-semibold">Chế độ chuyển (chỉ cho tài khoản giao dịch)</label>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="transferMode" id="modeOther" value="OTHER" checked>
+                <label class="form-check-label" for="modeOther">Chuyển cho khách hàng khác (tài khoản giao dịch)</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="transferMode" id="modeOwnSavings" value="OWN_SAVINGS">
+                <label class="form-check-label" for="modeOwnSavings">Chuyển sang tài khoản tiết kiệm của chính khách hàng</label>
+            </div>
+        </div>
+
+        <div id="destinationSection" class="mt-3 d-none">
+            <div class="row g-3">
+                <div class="col-md-6" id="toCustomerWrapper">
+                    <label class="form-label fw-semibold">Khách hàng nhận</label>
+                    <select class="form-select" id="toCustomer" required>
+                        <option value="">-- Chọn khách hàng --</option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">Tài khoản nhận</label>
+                    <select class="form-select" id="toAccount" required disabled>
+                        <option value="">-- Chọn tài khoản --</option>
+                    </select>
+                    <div class="form-text" id="toAccountInfo"></div>
+                </div>
+            </div>
+            <div class="form-text mt-1 text-muted" id="destinationHint"></div>
+        </div>
+
+        <div class="row g-3 mt-1">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Số tiền</label>
+                <input type="number" class="form-control" id="amount" min="10000" step="1000" placeholder="100000" required>
+                <div class="form-text text-muted" id="amountHint">
+                    Tối thiểu 10,000 VNĐ. 
+                    <span id="dailyLimitInfo">Tổng giao dịch mỗi ngày ≤ 100,000,000 VNĐ (STANDARD).</span>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">Idempotency Key</label>
+                <div class="input-group">
+                    <input type="text" class="form-control" id="idempotencyKey" placeholder="unique-key-123" required>
+                    <button class="btn btn-outline-secondary" type="button" id="generateKey">Random</button>
+                </div>
+                <div class="form-text text-muted">Giữ nguyên khi retry để tránh chuyển trùng.</div>
+            </div>
+        </div>
+
+        <div class="mt-3">
+            <label class="form-label fw-semibold">Mô tả</label>
+            <input type="text" class="form-control" id="description" placeholder="Nội dung chuyển tiền (tùy chọn)">
+        </div>
+
+        <!-- Fee Information Card -->
+        <div class="card mt-3 border-info" id="feeInfoCard" style="display: none;">
+            <div class="card-body">
+                <h6 class="card-title">Thông tin phí và tổng tiền</h6>
+                <div class="row">
+                    <div class="col-md-6">
+                        <small class="text-muted">Loại khách hàng:</small>
+                        <div id="customerTypeInfo" class="fw-bold"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <small class="text-muted">Loại tài khoản:</small>
+                        <div id="accountTypeInfo" class="fw-bold"></div>
+                    </div>
+                </div>
+                <hr>
+                <div class="row">
+                    <div class="col-md-4">
+                        <small class="text-muted">Số tiền giao dịch:</small>
+                        <div id="transactionAmount" class="fw-bold">0 VNĐ</div>
+                    </div>
+                    <div class="col-md-4">
+                        <small class="text-muted">Phí giao dịch:</small>
+                        <div id="transactionFee" class="fw-bold text-warning">0 VNĐ</div>
+                    </div>
+                    <div class="col-md-4">
+                        <small class="text-muted">Tổng cần trừ:</small>
+                        <div id="totalDeduction" class="fw-bold text-danger">0 VNĐ</div>
+                    </div>
+                </div>
+                <div class="mt-2">
+                    <small class="text-muted" id="feeExplanation"></small>
+                </div>
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-100 mt-3">Thực hiện chuyển tiền</button>
+    </form>
+
+    <!-- Modal xác nhận hạ hạng VIP -->
+    <div class="modal fade" id="downgradeConfirmModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title text-warning">Xác nhận tiếp tục giao dịch</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-1">Giao dịch này sẽ khiến tổng số dư của khách hàng VIP giảm xuống dưới 1.000.000.000 VNĐ và khách hàng sẽ bị hạ xuống STANDARD.</p>
+                    <p class="mb-0 fw-semibold">Bạn có chắc muốn tiếp tục?</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Huỷ</button>
+                    <button type="button" class="btn btn-warning" id="confirmDowngradeBtn">Tiếp tục</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal thông báo kết quả -->
+    <div class="modal fade" id="resultModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="resultModalTitle">Kết quả giao dịch</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="resultModalBody">
+                    ...
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const state = {
+        customers: [],
+        accountsByCustomer: {},
+        fromCustomerId: null,
+        fromAccount: null,
+    };
+
+    const form = document.getElementById('transferForm');
+    const alertBox = document.getElementById('alert');
+    const downgradeConfirmModal = document.getElementById('downgradeConfirmModal');
+    const confirmDowngradeBtn = document.getElementById('confirmDowngradeBtn');
+    const resultModal = document.getElementById('resultModal');
+    const resultModalTitle = document.getElementById('resultModalTitle');
+    const resultModalBody = document.getElementById('resultModalBody');
+    const modal = new bootstrap.Modal(resultModal);
+    const downgradeModal = new bootstrap.Modal(downgradeConfirmModal);
+    // Reload page whenever modal is closed (any reason: button, backdrop, ESC)
+    resultModal.addEventListener('hidden.bs.modal', () => window.location.reload());
+    let pendingPayload = null;
+    const fromCustomerSelect = document.getElementById('fromCustomer');
+    const fromAccountSelect = document.getElementById('fromAccount');
+    const fromAccountInfo = document.getElementById('fromAccountInfo');
+    const transferModeSection = document.getElementById('transferModeSection');
+    const destinationSection = document.getElementById('destinationSection');
+    const toCustomerWrapper = document.getElementById('toCustomerWrapper');
+    const toCustomerSelect = document.getElementById('toCustomer');
+    const toAccountSelect = document.getElementById('toAccount');
+    const toAccountInfo = document.getElementById('toAccountInfo');
+    const destinationHint = document.getElementById('destinationHint');
+    const amountInput = document.getElementById('amount');
+    const idempotencyKeyInput = document.getElementById('idempotencyKey');
+    const generateKeyBtn = document.getElementById('generateKey');
+    const feeInfoCard = document.getElementById('feeInfoCard');
+    const customerTypeInfo = document.getElementById('customerTypeInfo');
+    const accountTypeInfo = document.getElementById('accountTypeInfo');
+    const transactionAmount = document.getElementById('transactionAmount');
+    const transactionFee = document.getElementById('transactionFee');
+    const totalDeduction = document.getElementById('totalDeduction');
+    const feeExplanation = document.getElementById('feeExplanation');
+    const amountHint = document.getElementById('amountHint');
+    const dailyLimitInfo = document.getElementById('dailyLimitInfo');
+
+    async function fetchJson(url) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Request failed: ' + url);
+        return res.json();
+    }
+
+    async function loadCustomers() {
+        const data = await fetchJson('/api/customers');
+        if (!data.success) throw new Error(data.error || data.message);
+        state.customers = data.data || [];
+        fromCustomerSelect.innerHTML = '<option value="">-- Chọn khách hàng --</option>';
+        state.customers.forEach(c => {
+            const option = document.createElement('option');
+            option.value = c.id;
+            option.dataset.customerType = c.customerType || 'STANDARD';
+            const typeBadge = c.customerType === 'VIP' ? ' [VIP]' : '';
+            option.textContent = `${c.fullName} (ID: ${c.id})${typeBadge}`;
+            fromCustomerSelect.appendChild(option);
+        });
+        populateToCustomerSelect();
+    }
+
+    async function loadAccounts(customerId) {
+        if (state.accountsByCustomer[customerId]) return state.accountsByCustomer[customerId];
+        const data = await fetchJson(`/api/accounts/customer/${customerId}`);
+        if (!data.success) throw new Error(data.error || data.message);
+        state.accountsByCustomer[customerId] = data.data || [];
+        return state.accountsByCustomer[customerId];
+    }
+
+    function populateFromAccounts(accounts) {
+        fromAccountSelect.innerHTML = '<option value="">-- Chọn tài khoản --</option>';
+        const selectedCustomer = state.customers.find(c => c.id === state.fromCustomerId);
+        const customerType = selectedCustomer ? (selectedCustomer.customerType || 'STANDARD') : 'STANDARD';
+        
+        accounts.forEach(acc => {
+            const option = document.createElement('option');
+            option.value = acc.accountNumber;
+            option.dataset.type = acc.accountType;
+            option.dataset.customerId = acc.customerId;
+            option.dataset.customerType = customerType;
+            option.textContent = `${acc.accountNumber} - ${acc.accountType} - ${formatCurrency(acc.balance)}`;
+            fromAccountSelect.appendChild(option);
+        });
+        fromAccountSelect.disabled = accounts.length === 0;
+        fromAccountInfo.textContent = accounts.length === 0
+            ? 'Khách hàng chưa có tài khoản.'
+            : '';
+    }
+    
+    function formatCurrency(amount) {
+        return new Intl.NumberFormat('vi-VN').format(amount) + ' VNĐ';
+    }
+    
+    function calculateFee(amount, customerType, accountType) {
+        if (customerType === 'VIP') {
+            return Math.round(amount * 0.0001 * 100) / 100; // 0.01% cho VIP
+        }
+        if (accountType === 'TRANSACTION') {
+            return Math.round(amount * 0.001 * 100) / 100; // 0.1%
+        } else if (accountType === 'SAVINGS') {
+            return Math.round(amount * 0.0005 * 100) / 100; // 0.05%
+        }
+        return 0;
+    }
+    
+    function updateFeeInfo() {
+        const fromAcc = getSelectedFromAccount();
+        const amount = parseFloat(amountInput.value) || 0;
+        
+        if (!fromAcc || amount < 10000) {
+            feeInfoCard.style.display = 'none';
+            return;
+        }
+        
+        const selectedOption = fromAccountSelect.options[fromAccountSelect.selectedIndex];
+        const customerType = selectedOption ? (selectedOption.dataset.customerType || 'STANDARD') : 'STANDARD';
+        const accountType = fromAcc.accountType;
+        
+        const fee = calculateFee(amount, customerType, accountType);
+        const total = amount + fee;
+        
+        // Update fee info card
+        customerTypeInfo.innerHTML = customerType === 'VIP' 
+            ? '<span class="badge bg-warning text-dark">VIP</span>' 
+            : '<span class="badge bg-secondary">STANDARD</span>';
+        accountTypeInfo.textContent = accountType === 'TRANSACTION' ? 'Tài khoản Giao dịch' : 'Tài khoản Tiết kiệm';
+        transactionAmount.textContent = formatCurrency(amount);
+        transactionFee.textContent = fee > 0 ? formatCurrency(fee) : 'Miễn phí';
+        transactionFee.className = fee > 0 ? 'fw-bold text-warning' : 'fw-bold text-success';
+        totalDeduction.textContent = formatCurrency(total);
+        
+        // Update fee explanation
+        if (customerType === 'VIP') {
+            feeExplanation.textContent = 'Phí giao dịch: 0.01% số tiền giao dịch (VIP - tất cả loại tài khoản).';
+        } else if (accountType === 'TRANSACTION') {
+            feeExplanation.textContent = 'Phí giao dịch: 0.1% số tiền giao dịch (STANDARD + TRANSACTION).';
+        } else {
+            feeExplanation.textContent = 'Phí giao dịch: 0.05% số tiền giao dịch (STANDARD + SAVINGS).';
+        }
+        
+        feeInfoCard.style.display = 'block';
+        
+        // Update daily limit info
+        const dailyLimit = customerType === 'VIP' ? '500,000,000' : '100,000,000';
+        dailyLimitInfo.textContent = `Tổng giao dịch mỗi ngày ≤ ${dailyLimit} VNĐ (${customerType}).`;
+    }
+
+    function populateToCustomerSelect(excludeId) {
+        toCustomerSelect.innerHTML = '<option value="">-- Chọn khách hàng nhận --</option>';
+        state.customers
+            .filter(c => c.id !== excludeId)
+            .forEach(c => {
+                const option = document.createElement('option');
+                option.value = c.id;
+                option.dataset.customerType = c.customerType || 'STANDARD';
+                const typeBadge = c.customerType === 'VIP' ? ' [VIP]' : '';
+                option.textContent = `${c.fullName} (ID: ${c.id})${typeBadge}`;
+                toCustomerSelect.appendChild(option);
+            });
+    }
+
+    function populateToAccounts(accounts, filterType, label) {
+        toAccountSelect.innerHTML = '<option value="">-- Chọn tài khoản --</option>';
+        accounts
+            .filter(acc => acc.accountType === filterType)
+            .forEach(acc => {
+                const option = document.createElement('option');
+                option.value = acc.accountNumber;
+                option.textContent = `${acc.accountNumber} - ${acc.accountType} - ${acc.balance} VNĐ`;
+                toAccountSelect.appendChild(option);
+            });
+        toAccountSelect.disabled = toAccountSelect.options.length <= 1;
+        toAccountInfo.textContent = toAccountSelect.disabled
+            ? `${label} không có tài khoản phù hợp.`
+            : '';
+    }
+
+    function getSelectedFromAccount() {
+        const accNumber = fromAccountSelect.value;
+        if (!accNumber) return null;
+        const accounts = state.accountsByCustomer[state.fromCustomerId] || [];
+        return accounts.find(acc => acc.accountNumber === accNumber);
+    }
+
+    function getCustomerType(customerId) {
+        const c = state.customers.find(x => x.id === customerId);
+        return c ? (c.customerType || 'STANDARD') : 'STANDARD';
+    }
+
+    function getCustomerTotalBalance(customerId) {
+        const accounts = state.accountsByCustomer[customerId] || [];
+        return accounts.reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
+    }
+
+    async function handleFromCustomerChange() {
+        const customerId = Number(fromCustomerSelect.value);
+        state.fromCustomerId = customerId || null;
+        state.fromAccount = null;
+        fromAccountInfo.textContent = '';
+        transferModeSection.classList.add('d-none');
+        destinationSection.classList.add('d-none');
+
+        if (!customerId) {
+            fromAccountSelect.innerHTML = '<option value="">-- Chọn tài khoản --</option>';
+            fromAccountSelect.disabled = true;
+            return;
+        }
+
+        const accounts = await loadAccounts(customerId);
+        populateFromAccounts(accounts);
+    }
+
+    function updateDestinationOptions() {
+        const fromAcc = getSelectedFromAccount();
+        state.fromAccount = fromAcc;
+        toAccountSelect.innerHTML = '<option value="">-- Chọn tài khoản --</option>';
+        toAccountSelect.disabled = true;
+        destinationHint.textContent = '';
+        destinationSection.classList.add('d-none');
+        transferModeSection.classList.add('d-none');
+        feeInfoCard.style.display = 'none';
+
+        if (!fromAcc) {
+            updateFeeInfo();
+            return;
+        }
+        
+        updateFeeInfo();
+
+        if (fromAcc.accountType === 'TRANSACTION') {
+            transferModeSection.classList.remove('d-none');
+            destinationSection.classList.remove('d-none');
+            const selectedMode = document.querySelector('input[name="transferMode"]:checked').value;
+            if (selectedMode === 'OTHER') {
+                toCustomerWrapper.classList.remove('d-none');
+                populateToCustomerSelect(fromAcc.customerId);
+                toCustomerSelect.disabled = false;
+                toCustomerSelect.value = '';
+                toAccountInfo.textContent = '';
+                destinationHint.textContent = 'Chỉ hiển thị các tài khoản giao dịch của khách hàng khác.';
+            } else {
+                toCustomerWrapper.classList.add('d-none');
+                toCustomerSelect.value = fromAcc.customerId;
+                toCustomerSelect.disabled = true;
+                const accounts = state.accountsByCustomer[fromAcc.customerId] || [];
+                populateToAccounts(accounts, 'SAVINGS', 'Khách hàng này');
+                destinationHint.textContent = 'Tài khoản giao dịch chỉ được chuyển sang tài khoản tiết kiệm của chính khách hàng.';
+            }
+        } else {
+            transferModeSection.classList.add('d-none');
+            destinationSection.classList.remove('d-none');
+            toCustomerWrapper.classList.add('d-none');
+            toCustomerSelect.value = fromAcc.customerId;
+            toCustomerSelect.disabled = true;
+            const accounts = state.accountsByCustomer[fromAcc.customerId] || [];
+            populateToAccounts(accounts, 'TRANSACTION', 'Khách hàng này');
+            destinationHint.textContent = 'Tài khoản tiết kiệm chỉ được chuyển về tài khoản giao dịch của chính khách hàng.';
+        }
+    }
+
+    async function handleToCustomerChange() {
+        const customerId = Number(toCustomerSelect.value);
+        if (!customerId) {
+            toAccountSelect.innerHTML = '<option value="">-- Chọn tài khoản --</option>';
+            toAccountSelect.disabled = true;
+            return;
+        }
+        const accounts = await loadAccounts(customerId);
+        populateToAccounts(accounts, 'TRANSACTION', 'Khách hàng này');
+    }
+
+    fromCustomerSelect.addEventListener('change', () => handleFromCustomerChange().catch(handleError));
+    fromAccountSelect.addEventListener('change', updateDestinationOptions);
+    amountInput.addEventListener('input', updateFeeInfo);
+    amountInput.addEventListener('change', updateFeeInfo);
+    document.querySelectorAll('input[name="transferMode"]').forEach(radio => {
+        radio.addEventListener('change', updateDestinationOptions);
+    });
+    toCustomerSelect.addEventListener('change', () => handleToCustomerChange().catch(handleError));
+
+    generateKeyBtn.addEventListener('click', () => {
+        const key = 'KEY-' + crypto.randomUUID();
+        idempotencyKeyInput.value = key;
+    });
+
+    function handleError(err) {
+        console.error(err);
+        alertBox.className = 'alert alert-danger';
+        alertBox.textContent = err.message || 'Đã xảy ra lỗi.';
+        alertBox.classList.remove('d-none');
+    }
+
+    async function submitTransfer(payload) {
+        try {
+            const res = await fetch('/api/transactions/transfer', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (res.ok && data.success) {
+                resultModalTitle.textContent = 'Thành công';
+                resultModalBody.innerHTML = `<div class="text-success fw-semibold">Chuyển tiền thành công.</div>`;
+            } else {
+                resultModalTitle.textContent = 'Thất bại';
+                resultModalBody.innerHTML = `<div class="text-danger fw-semibold">${data.error || data.message || 'Lỗi chuyển tiền'}</div>`;
+            }
+            modal.show();
+        } catch (err) {
+            handleError(err);
+            resultModalTitle.textContent = 'Thất bại';
+            resultModalBody.innerHTML = `<div class="text-danger fw-semibold">${err.message || 'Đã xảy ra lỗi.'}</div>`;
+            modal.show();
+        }
+    }
+
+    confirmDowngradeBtn.addEventListener('click', async () => {
+        if (!pendingPayload) return;
+        downgradeModal.hide();
+        await submitTransfer(pendingPayload);
+        pendingPayload = null;
+    });
+
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        alertBox.classList.add('d-none');
+
+        const fromAcc = getSelectedFromAccount();
+        const toAccountNumber = toAccountSelect.value;
+
+        if (!fromAcc || !toAccountNumber) {
+            handleError(new Error('Vui lòng chọn đầy đủ tài khoản nguồn và đích.'));
+            return;
+        }
+
+        const amountValue = Number(amountInput.value);
+        const payload = {
+            fromAccountNumber: fromAcc.accountNumber,
+            toAccountNumber,
+            amount: amountValue,
+            description: document.getElementById('description').value.trim(),
+            idempotencyKey: idempotencyKeyInput.value.trim() || 'KEY-' + crypto.randomUUID()
+        };
+
+        const customerType = getCustomerType(fromAcc.customerId);
+        const isVip = customerType === 'VIP';
+        const toCustomerId = Number(toCustomerSelect.value);
+        const isOtherCustomer = toCustomerId && toCustomerId !== fromAcc.customerId;
+
+        // Tính phí để kiểm tra hạ hạng VIP
+        const fee = calculateFee(amountValue, customerType, fromAcc.accountType);
+        const totalDeduction = amountValue + fee;
+        const totalBalance = getCustomerTotalBalance(fromAcc.customerId);
+        const willDropBelowVip = isVip && isOtherCustomer && (totalBalance - totalDeduction) < 1_000_000_000;
+
+        if (willDropBelowVip) {
+            pendingPayload = payload;
+            downgradeModal.show();
+            return;
+        }
+
+        submitTransfer(payload);
+    });
+
+    loadCustomers().catch(handleError);
+    generateKeyBtn.click();
+</script>
+</body>
+</html>

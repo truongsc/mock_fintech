@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Internal Banking Transfer - Demo UI</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f5f6fa; }
+    header { background: #1e88e5; color: #fff; padding: 12px 20px; }
+    h1 { margin: 0; font-size: 20px; }
+    .container { padding: 16px 20px; }
+    .card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    .card h2 { margin-top: 0; font-size: 18px; }
+    label { display: block; margin-top: 8px; font-weight: 600; }
+    input, textarea { width: 100%; padding: 8px; margin-top: 4px; border: 1px solid #ccc; border-radius: 4px; }
+    button { background: #1e88e5; color: #fff; border: none; border-radius: 4px; padding: 8px 12px; cursor: pointer; margin-top: 10px; }
+    button.secondary { background: #546e7a; }
+    button:disabled { background: #90a4ae; cursor: not-allowed; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #e0e0e0; padding: 6px 8px; font-size: 13px; }
+    th { background: #f0f4f7; text-align: left; }
+    .log { white-space: pre-wrap; background: #0d1117; color: #c9d1d9; padding: 10px; border-radius: 6px; font-size: 12px; height: 180px; overflow: auto; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .row > * { flex: 1; }
+  </style>
+</head>
+<body>
+  <header><h1>Internal Banking Transfer - Demo UI</h1></header>
+  <div class="container">
+    <div class="card">
+      <h2>Chuyển tiền nội bộ</h2>
+      <div class="grid">
+        <div>
+          <label>From Account</label>
+          <input id="fromAccount" placeholder="ACC001" />
+        </div>
+        <div>
+          <label>To Account</label>
+          <input id="toAccount" placeholder="ACC003" />
+        </div>
+        <div>
+          <label>Số tiền</label>
+          <input id="amount" type="number" min="0" step="1000" placeholder="1000000" />
+        </div>
+      </div>
+      <label>Mô tả</label>
+      <input id="description" placeholder="Nội dung chuyển tiền" />
+      <label>Idempotency Key</label>
+      <div class="row">
+        <input id="idempotencyKey" placeholder="unique-key" />
+        <button class="secondary" onclick="genKey()">Tạo key</button>
+      </div>
+      <button onclick="doTransfer()">Thực hiện chuyển</button>
+    </div>
+
+    <div class="card">
+      <h2>Dữ liệu khách hàng & tài khoản</h2>
+      <div class="row">
+        <button onclick="loadCustomers()">Tải Customers</button>
+        <button onclick="loadAccounts()">Tải Accounts</button>
+        <input id="filterAccount" placeholder="Lọc account (accountNumber)" />
+        <button class="secondary" onclick="loadTransactionsByAccount()">Giao dịch theo account</button>
+      </div>
+      <div class="grid">
+        <div>
+          <h3>Customers</h3>
+          <div id="customers"></div>
+        </div>
+        <div>
+          <h3>Accounts</h3>
+          <div id="accounts"></div>
+        </div>
+        <div>
+          <h3>Transactions</h3>
+          <div id="transactions"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Logs</h2>
+      <div id="log" class="log"></div>
+    </div>
+  </div>
+
+  <script>
+    const api = (path, opts = {}) =>
+      fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts })
+        .then(async res => {
+          const text = await res.text();
+          try {
+            const json = JSON.parse(text);
+            if (!res.ok) throw new Error(json.message || res.statusText);
+            return json;
+          } catch (e) {
+            if (!res.ok) throw new Error(text || res.statusText);
+            return text;
+          }
+        });
+
+    function log(msg) {
+      const el = document.getElementById('log');
+      el.textContent = `${new Date().toISOString()} - ${msg}\n` + el.textContent;
+    }
+
+    function renderTable(containerId, rows, columns) {
+      const el = document.getElementById(containerId);
+      if (!rows || rows.length === 0) {
+        el.innerHTML = '<em>Không có dữ liệu</em>';
+        return;
+      }
+      const thead = `<tr>${columns.map(c => `<th>${c.header}</th>`).join('')}</tr>`;
+      const tbody = rows.map(r => `<tr>${columns.map(c => `<td>${c.render ? c.render(r) : r[c.field] ?? ''}</td>`).join('')}</tr>`).join('');
+      el.innerHTML = `<table>${thead}${tbody}</table>`;
+    }
+
+    async function loadCustomers() {
+      try {
+        log('Loading customers...');
+        const res = await api('/api/customers');
+        renderTable('customers', res.data, [
+          { header: 'ID', field: 'id' },
+          { header: 'Tên', field: 'fullName' },
+          { header: 'Email', field: 'email' },
+          { header: 'Phone', field: 'phoneNumber' },
+          { header: 'Trạng thái', field: 'status' }
+        ]);
+        log('Customers loaded');
+      } catch (e) {
+        log('Error loading customers: ' + e.message);
+      }
+    }
+
+    async function loadAccounts() {
+      try {
+        log('Loading accounts...');
+        const res = await api('/api/accounts');
+        renderTable('accounts', res.data, [
+          { header: 'ID', field: 'id' },
+          { header: 'Số TK', field: 'accountNumber' },
+          { header: 'Customer', field: 'customerName' },
+          { header: 'Số dư', field: 'balance' },
+          { header: 'Loại', field: 'accountType' },
+          { header: 'Trạng thái', field: 'status' }
+        ]);
+        log('Accounts loaded');
+      } catch (e) {
+        log('Error loading accounts: ' + e.message);
+      }
+    }
+
+    async function loadTransactionsByAccount() {
+      const acc = document.getElementById('filterAccount').value.trim();
+      if (!acc) {
+        log('Vui lòng nhập accountNumber để lọc giao dịch.');
+        return;
+      }
+      try {
+        log('Loading transactions for account ' + acc);
+        const res = await api(`/api/transactions/account/${encodeURIComponent(acc)}`);
+        renderTable('transactions', res.data, [
+          { header: 'Mã GD', field: 'transactionCode' },
+          { header: 'From', field: 'fromAccountNumber' },
+          { header: 'To', field: 'toAccountNumber' },
+          { header: 'Số tiền', field: 'amount' },
+          { header: 'Trạng thái', field: 'status' },
+          { header: 'Mô tả', field: 'description' },
+          { header: 'Lỗi', field: 'failureReason' }
+        ]);
+        log('Transactions loaded');
+      } catch (e) {
+        log('Error loading transactions: ' + e.message);
+      }
+    }
+
+    async function doTransfer() {
+      const fromAccount = document.getElementById('fromAccount').value.trim();
+      const toAccount = document.getElementById('toAccount').value.trim();
+      const amount = Number(document.getElementById('amount').value);
+      const description = document.getElementById('description').value.trim();
+      let idempotencyKey = document.getElementById('idempotencyKey').value.trim();
+
+      if (!fromAccount || !toAccount || !amount || amount <= 0) {
+        log('Vui lòng nhập đủ From, To, Amount > 0');
+        return;
+      }
+      if (!idempotencyKey) {
+        idempotencyKey = crypto.randomUUID();
+        document.getElementById('idempotencyKey').value = idempotencyKey;
+      }
+
+      try {
+        log(`Thực hiện chuyển ${amount} từ ${fromAccount} -> ${toAccount}`);
+        const res = await api('/api/transactions/transfer', {
+          method: 'POST',
+          body: JSON.stringify({
+            fromAccountNumber: fromAccount,
+            toAccountNumber: toAccount,
+            amount,
+            description,
+            idempotencyKey
+          })
+        });
+        log('Transfer thành công: ' + res.data.transactionCode);
+        loadAccounts(); // refresh balances
+        renderTable('transactions', [res.data], [
+          { header: 'Mã GD', field: 'transactionCode' },
+          { header: 'From', field: 'fromAccountNumber' },
+          { header: 'To', field: 'toAccountNumber' },
+          { header: 'Số tiền', field: 'amount' },
+          { header: 'Trạng thái', field: 'status' },
+          { header: 'Mô tả', field: 'description' },
+          { header: 'Lỗi', field: 'failureReason' }
+        ]);
+      } catch (e) {
+        log('Transfer lỗi: ' + e.message);
+      }
+    }
+
+    function genKey() {
+      const key = crypto.randomUUID();
+      document.getElementById('idempotencyKey').value = key;
+      log('Generated idempotency key: ' + key);
+    }
+  </script>
+</body>
+</html>
